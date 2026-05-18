@@ -1,0 +1,185 @@
+#include <iostream>
+#include <ctime>
+#include <random>
+#include <SFML/Graphics.hpp> 
+#include "ShipClass.h" 
+
+using namespace std;
+
+const int rows = 10;
+const int elements = 10;
+float tileSize = 50.f;
+
+CellState matrix[rows][elements]; 
+GameState currentGameState = GameState::Placement;
+
+void clear() {
+    for (int i = 0; i < rows; i++) {
+        for (int j = 0; j < elements; j++) {
+            matrix[i][j] = CellState::Water;
+        }
+    }
+}
+
+int numberOfShips() {
+    int s = 0;
+    for (int i = 0; i < rows; i++) {
+        for (int j = 0; j < elements; j++) {
+            if (matrix[i][j] == CellState::Ship) {
+                s++;
+            }
+        }
+    }
+    return s;
+}
+
+bool canPlaceShip(int startX, int startY, int length, Direction dir) {
+    for (int i = 0; i < length; i++) {
+        int currentX = startX + (dir == Direction::Vertical ? i : 0);
+        int currentY = startY + (dir == Direction::Horizontal ? i : 0);
+
+        if (currentX >= rows || currentY >= elements) return false;
+        if (matrix[currentX][currentY] != CellState::Water) return false;
+    }
+    return true;
+}
+
+void setShips() {
+    int shipLengths[] = {5, 4, 3, 3, 2}; 
+    
+    for (int length : shipLengths) {
+        bool placed = false;
+        while (!placed) {
+            int x = rand() % rows;
+            int y = rand() % elements;
+            Direction dir = (rand() % 2 == 0) ? Direction::Horizontal : Direction::Vertical;
+
+            if (canPlaceShip(x, y, length, dir)) {
+                for (int i = 0; i < length; i++) {
+                    int currentX = x + (dir == Direction::Vertical ? i : 0);
+                    int currentY = y + (dir == Direction::Horizontal ? i : 0);
+                    matrix[currentX][currentY] = CellState::Ship;
+                }
+                placed = true;
+            }
+        }
+    }
+    currentGameState = GameState::PlayerTurn; 
+}
+
+bool Attack(int x, int y) {
+    if (matrix[x][y] == CellState::Ship) {
+        matrix[x][y] = CellState::Hit;
+        return true;
+    }
+    if (matrix[x][y] == CellState::Water) {
+        matrix[x][y] = CellState::Miss;
+    }
+    return false;
+}
+
+bool isGameOver() {
+    return numberOfShips() == 0;
+}
+
+int main() {
+    srand(time(NULL));
+    clear();
+    setShips();
+
+    sf::RenderWindow window(sf::VideoMode({ 500, 500 }), "SFML 3 Battleship Game");
+    sf::RectangleShape square(sf::Vector2f{ tileSize - 2.f, tileSize - 2.f });
+
+    // Design a Restart Button shape for the End Game screen
+    sf::RectangleShape restartButton(sf::Vector2f{ 200.f, 60.f });
+    restartButton.setFillColor(sf::Color::White);
+    restartButton.setOrigin({ 100.f, 30.f });
+    restartButton.setPosition({ 250.f, 300.f }); // Centered lower on screen
+
+    while (window.isOpen()) {
+        while (const std::optional event = window.pollEvent()) {
+            if (event->is<sf::Event::Closed>()) {
+                window.close();
+            }
+
+            // 1. GAMEPLAY INPUT CLICK HANDLER
+            if (currentGameState == GameState::PlayerTurn) {
+                if (const auto* mousePressed = event->getIf<sf::Event::MouseButtonPressed>()) {
+                    if (mousePressed->button == sf::Mouse::Button::Left) {
+                        int clickX = mousePressed->position.x / tileSize;
+                        int clickY = mousePressed->position.y / tileSize;
+
+                        if (clickX >= 0 && clickX < elements && clickY >= 0 && clickY < rows) {
+                            if (matrix[clickY][clickX] != CellState::Hit && matrix[clickY][clickX] != CellState::Miss) {
+                                if (Attack(clickY, clickX)) {
+                                    cout << "Hit at (" << clickX << ", " << clickY << ")!" << endl;
+                                } else {
+                                    cout << "Miss at (" << clickX << ", " << clickY << ")!" << endl;
+                                }
+
+                                if (isGameOver()) {
+                                    currentGameState = GameState::GameOver; 
+                                    cout << "Congratulations! You win!" << endl;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            // 2. END GAME INPUT CLICK HANDLER (Allows Restarting)
+            else if (currentGameState == GameState::GameOver) {
+                if (const auto* mousePressed = event->getIf<sf::Event::MouseButtonPressed>()) {
+                    if (mousePressed->button == sf::Mouse::Button::Left) {
+                        float mx = mousePressed->position.x;
+                        float my = mousePressed->position.y;
+
+                        // Check if the user clicked inside the restart button box
+                        if (mx >= 150.f && mx <= 350.f && my >= 270.f && my <= 330.f) {
+                            clear();
+                            setShips(); // Re-generates a whole brand new board instantly!
+                            cout << "--- New Game Started! ---" << endl;
+                        }
+                    }
+                }
+            }
+        }
+
+        // ==========================================
+        // RENDERING / DRAWING SECTION
+        // ==========================================
+        window.clear(sf::Color::Black);
+
+        if (currentGameState == GameState::GameOver) {
+            // Draw End Game Visuals
+            window.clear(sf::Color::Green); // Victory Background
+            window.draw(restartButton);    // Draw the white clickable box
+        } 
+        else {
+            // Draw Active Game Grid
+            for (int i = 0; i < rows; i++) {
+                for (int j = 0; j < elements; j++) {
+                    square.setPosition({ j * tileSize, i * tileSize });
+
+                    if (matrix[i][j] == CellState::Water) {
+                        square.setFillColor(sf::Color::Blue); 
+                    }
+                    else if (matrix[i][j] == CellState::Ship) {
+                        square.setFillColor(sf::Color::Green); // Keep green to test ending easily
+                    }
+                    else if (matrix[i][j] == CellState::Hit) {
+                        square.setFillColor(sf::Color::Red); 
+                    }
+                    else if (matrix[i][j] == CellState::Miss) {
+                        square.setFillColor(sf::Color::White); 
+                    }
+
+                    window.draw(square);
+                }
+            }
+        }
+
+        window.display();
+    }
+
+    return 0;
+}
